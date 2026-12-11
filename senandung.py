@@ -86,6 +86,8 @@ DEFAULTS = {
     "gradient": True,            # teks gradien mengkilap ala MiniLyrics
     "on_top": True,              # selalu di atas (keep above)
     "auto_show": True,           # muncul lagi otomatis saat lagu berganti setelah ditutup ke tray
+    "browser_bridge": True,      # terima lagu dari extension browser lewat server lokal 127.0.0.1 (perlu mulai ulang)
+    "bridge_port": 47653,        # port server lokal; samakan dengan pengaturan di extension
     "width": 820,                # ukuran mode scroll
     "height": 280,
     "dwidth": 780,               # ukuran mode dua baris
@@ -220,6 +222,49 @@ STRINGS = {
                "en": "Always on top of other windows"},
     "auto_show": {"id": "Muncul lagi otomatis saat lagu berganti (setelah ditutup ke tray)",
                   "en": "Reappear automatically when the song changes (after hiding to tray)"},
+    "bridge_enable": {"id": "Terima lagu dari extension browser (perlu mulai ulang)",
+                      "en": "Receive songs from the browser extension (restart required)"},
+    "bridge_busy": {"id": "Port jembatan browser {port} sedang dipakai; extension tidak akan terhubung.",
+                    "en": "Browser bridge port {port} is in use; the extension will not connect."},
+    "bridge_ignore_hint": {"id": "Lagu ini datang dari extension browser. Matikan lewat ikon extension di browser.",
+                           "en": "This song comes from the browser extension. Turn it off from the extension icon."},
+    "m_ext": {"id": "Pasang extension browser…", "en": "Install browser extension…"},
+    "ext_title": {"id": "Pasang extension browser", "en": "Install browser extension"},
+    "ext_intro": {"id": "Extension Senandung Bridge mengirim lagu dari YouTube, Spotify Web, dll. ke Senandung. "
+                        "Pilih browser; Senandung menyiapkan berkas dan membuka halaman yang tepat. Chrome, Edge, dan "
+                        "Firefox tidak mengizinkan pemasangan diam-diam, jadi satu langkah terakhir dikerjakan di browser.",
+                  "en": "The Senandung Bridge extension sends songs from YouTube, Spotify Web, etc. to Senandung. "
+                        "Pick a browser; Senandung prepares the files and opens the right page. Chrome, Edge, and "
+                        "Firefox do not allow silent installs, so one last step is done inside the browser."},
+    "ext_none": {"id": "Tidak ada Chrome, Edge, Brave, Chromium, atau Firefox yang terdeteksi. Siapkan berkasnya saja, "
+                       "lalu pasang manual lewat halaman extension browser kamu.",
+                 "en": "No Chrome, Edge, Brave, Chromium, or Firefox was detected. Just prepare the files and "
+                       "install them by hand from your browser's extensions page."},
+    "ext_prepare": {"id": "Siapkan berkas extension (Chrome / Edge)", "en": "Prepare extension files (Chrome / Edge)"},
+    "ext_install_btn": {"id": "Pasang di {name}", "en": "Install in {name}"},
+    "ext_step_store": {"id": "Klik Tambahkan / Add di halaman toko yang terbuka.",
+                       "en": "Click Add on the store page that opened."},
+    "ext_step_dev": {"id": "Di halaman extension, nyalakan Developer mode (pojok kanan atas).",
+                     "en": "On the extensions page, turn on Developer mode (top right)."},
+    "ext_step_load": {"id": "Klik Load unpacked.", "en": "Click Load unpacked."},
+    "ext_step_pick": {"id": "Pilih folder di bawah ini, lalu Select Folder.",
+                      "en": "Choose the folder below, then Select Folder."},
+    "ext_step_ff_debug": {"id": "Di halaman about:debugging yang terbuka, klik Load Temporary Add-on…",
+                          "en": "On the about:debugging page that opened, click Load Temporary Add-on…"},
+    "ext_step_ff_load": {"id": "Pilih berkas .xpi di bawah ini.", "en": "Choose the .xpi file below."},
+    "ext_step_ff_temp": {"id": "Catatan: di Firefox biasa pemasangan ini hilang saat Firefox ditutup, karena extension "
+                               "permanen harus bertanda tangan Mozilla.",
+                         "en": "Note: on regular Firefox this install is lost when Firefox closes, because permanent "
+                               "extensions must be signed by Mozilla."},
+    "ext_launch_failed": {"id": "{name} tidak bisa dibuka otomatis. Buka halaman extension-nya sendiri; berkasnya sudah siap.",
+                          "en": "Could not open {name} automatically. Open its extensions page yourself; the files are ready."},
+    "ext_open_folder": {"id": "Buka folder", "en": "Open folder"},
+    "ext_copy_path": {"id": "Salin lokasi", "en": "Copy location"},
+    "ext_waiting": {"id": "Menunggu extension. Setelah terpasang, putar lagu di YouTube atau Spotify.",
+                    "en": "Waiting for the extension. Once installed, play a song on YouTube or Spotify."},
+    "ext_connected": {"id": "Extension terhubung: {song}", "en": "Extension connected: {song}"},
+    "ext_bridge_off": {"id": "Jembatan browser sedang mati. Nyalakan di Pengaturan, lalu mulai ulang Senandung.",
+                       "en": "The browser bridge is off. Turn it on in Settings, then restart Senandung."},
     "lbl_align": {"id": "Perataan", "en": "Alignment"},
     "align_left": {"id": "Kiri", "en": "Left"},
     "align_center": {"id": "Tengah", "en": "Center"},
@@ -595,21 +640,9 @@ def _clean_title(title):
     return re.sub(r"\s+", " ", t).strip() or title
 
 
-# Nama grup yang memuat koma; tanpa daftar ini 'Earth, Wind & Fire' terpotong jadi 'Earth'.
-_ARTIST_KEEP = ("earth, wind & fire", "earth, wind and fire", "emerson, lake & palmer", "blood, sweat & tears",
-                "peter, paul and mary", "crosby, stills, nash", "crosby, stills & nash")
-
-
-def _first_artist(artist):
-    """Artis pertama saja untuk pencarian cadangan: 'A, B' / 'A; B' / 'A feat. B' / 'A / B' -> 'A'.
-    '&' dan '/' tanpa spasi TIDAK memisahkan, karena 'AC/DC' dan 'Simon & Garfunkel' satu nama."""
-    low = artist.lower()
-    for keep in _ARTIST_KEEP:
-        if low.startswith(keep):
-            return artist[:len(keep)].strip()
-    a = re.split(r"\s*(?:;|、|，|\s/\s|\s+(?:feat|ft|featuring)\b\.?|,(?!\s*the\b))\s*", artist, maxsplit=1,
-                 flags=re.IGNORECASE)[0]
-    return a.strip() or artist
+# Pembersih nama (paket webbridge/): _first_artist dipakai pencarian cadangan, name_candidates menyusun
+# pasangan (artis, judul) hasil bersihan untuk dicoba berurutan, termasuk judul mentah dari browser.
+from webbridge import first_artist as _first_artist, search_candidates as name_candidates  # noqa: E402
 
 
 def _plain(text):
@@ -808,32 +841,38 @@ def _lrclib_json(url, deadline, errors):
 
 def _fetch_online(artist, title, duration_s):
     """(teks .lrc atau None, jumlah galat jaringan). Galat > 0 berarti 'tidak ketemu' belum pasti."""
-    base = "https://lrclib.net/api/"
+    api = "https://lrclib.net/api/"
     ctitle, cartist = _clean_title(title), _first_artist(artist)
     deadline, errors = time.monotonic() + FETCH_DEADLINE_S, [0]
 
-    # 1. cocok persis (get): nama asli, lalu nama yang sudah dibersihkan
-    for a, t in dict.fromkeys([(artist, title), (cartist, ctitle)]):
+    # pasangan tambahan dari pembersih (judul YouTube dsb.); yang sama dengan dua pasangan di atas dibuang
+    base = [(artist, title), (cartist, ctitle)]
+    extra = [c for c in name_candidates(title, artist) if c not in base][:3]
+
+    # 1. cocok persis (get): nama asli, lalu nama yang sudah dibersihkan, lalu hasil pembersih
+    for a, t in dict.fromkeys(base + extra):
         q = urllib.parse.urlencode({"artist_name": a, "track_name": t})
-        res = _lrclib_json(f"{base}get?{q}" + (f"&duration={duration_s}" if duration_s > 0 else ""),
+        res = _lrclib_json(f"{api}get?{q}" + (f"&duration={duration_s}" if duration_s > 0 else ""),
                            deadline, errors)
         if res and res.get("syncedLyrics"):
             return res["syncedLyrics"], errors[0]
 
     # 2. pencarian: artis+judul dulu (hasil harus mirip judulnya dan durasinya), lalu teks bebas
     #    (hasil harus cocok persis judul atau durasinya, supaya tidak salah lagu)
-    tries = [({"artist_name": artist, "track_name": title}, True),
-             ({"artist_name": cartist, "track_name": ctitle}, True),
-             ({"q": f"{cartist} {ctitle}"}, False),
-             ({"q": ctitle}, False)]
+    tries = [({"artist_name": artist, "track_name": title}, True, ctitle),
+             ({"artist_name": cartist, "track_name": ctitle}, True, ctitle)]
+    tries += [({"artist_name": a, "track_name": t}, True, _clean_title(t)) for a, t in extra]
+    tries.append(({"q": f"{cartist} {ctitle}"}, False, ctitle))
+    tries += [({"q": f"{a} {t}"}, False, _clean_title(t)) for a, t in extra]
+    tries.append(({"q": ctitle}, False, ctitle))
     seen = set()
-    for params, loose in tries:
+    for params, loose, want in tries:
         key = tuple(sorted(params.items()))
         if key in seen:
             continue
         seen.add(key)
-        items = _lrclib_json(f"{base}search?" + urllib.parse.urlencode(params), deadline, errors)
-        found = _pick_synced(items, ctitle, duration_s, loose) if isinstance(items, list) else None
+        items = _lrclib_json(f"{api}search?" + urllib.parse.urlencode(params), deadline, errors)
+        found = _pick_synced(items, want, duration_s, loose) if isinstance(items, list) else None
         if found:
             return found, errors[0]
     return None, errors[0]
@@ -867,8 +906,15 @@ def search_lrclib(artist, title):
         tries.append({"q": f"{artist} {title}"})
     else:
         tries.append({"q": artist or title})
+    if artist and title:                          # judul mentah (mis. dari YouTube): coba juga versi bersihnya
+        for a, t in name_candidates(title, artist)[:3]:
+            tries += [{"artist_name": a, "track_name": t}, {"q": f"{a} {t}"}]
     out, seen = [], set()
+    done = set()
     for params in tries:
+        if tuple(sorted(params.items())) in done:
+            continue
+        done.add(tuple(sorted(params.items())))
         for it in http_json(base + urllib.parse.urlencode(params)):
             if it.get("syncedLyrics") and it.get("id") not in seen:
                 seen.add(it.get("id"))
@@ -970,6 +1016,8 @@ class Loader(QObject):
 # --------------------------------------------------------------------- pemutar (backend: paket players/)
 from players import (IS_LINUX, IS_WIN, aimp_read, make_backend, rank_player,  # noqa: E402
                      short_name, split_list)
+from webbridge.qt import QtBridge  # noqa: E402
+from webbridge import installer as ext_installer  # noqa: E402
 
 
 def list_players():
@@ -1121,6 +1169,9 @@ class OSD(QWidget):
         self.updater.checked.connect(self.on_update_checked)
 
         self.backend = None
+        self.bridge = None               # server lokal untuk extension browser (webbridge/)
+        self._backend_info = None        # laporan terakhir pemutar desktop
+        self._bridge_info = None         # laporan terakhir extension browser (None = tidak terdengar)
         self.tick_timer = QTimer(self, interval=TICK_BUSY_MS, timeout=self.tick)
         self.tick_timer.start()
         if demo:
@@ -1132,8 +1183,18 @@ class OSD(QWidget):
         else:
             self.backend = make_backend(self.player_filter)
             if self.backend:
-                self.backend.updated.connect(self.on_info)
+                self.backend.updated.connect(self.on_backend_info)
                 self.backend.start()
+            if self.s["browser_bridge"]:
+                self.bridge = QtBridge(int(self.s["bridge_port"]), APP_VERSION)
+                self.bridge.updated.connect(self.on_bridge_info)
+                if self.bridge.start():
+                    print(f"[senandung] browser bridge: http://127.0.0.1:{self.bridge.port}")
+                else:
+                    port = self.bridge.port
+                    print(f"[senandung] browser bridge: port {port} is in use", file=sys.stderr)
+                    QTimer.singleShot(1500, lambda: self.say(tr("bridge_busy", port=port)))
+                    self.bridge = None
 
     # ---- jendela
     def _flags(self):
@@ -1311,6 +1372,8 @@ class OSD(QWidget):
         self.save_geom()
         if self.backend:
             self.backend.stop()
+        if self.bridge:
+            self.bridge.stop()
         QApplication.quit()
 
     def closeEvent(self, ev):
@@ -1336,6 +1399,9 @@ class OSD(QWidget):
         if not name:
             self.say(tr("no_active_player"))
             return
+        if name.startswith("browser:"):
+            self.say(tr("bridge_ignore_hint"))
+            return
         items = split_list(self.s["blacklist"])
         if name not in items:
             items.append(name)
@@ -1350,6 +1416,24 @@ class OSD(QWidget):
             self.backend.command(cmd)
         else:
             self.say(tr("demo_no_player"))
+
+    def on_backend_info(self, info):
+        self._backend_info = info
+        self._merge_sources()
+
+    def on_bridge_info(self, info):
+        self._bridge_info = info
+        self._merge_sources()
+
+    def _merge_sources(self):
+        """Pemutar desktop dan extension browser bisa aktif bersamaan. Browser menang bila sedang memutar,
+        atau bila pemutar desktop tidak sedang memutar; pemutar desktop yang sedang memutar menang atas
+        tab browser yang dijeda."""
+        b, k = self._bridge_info, self._backend_info
+        if b is not None and (b["state"] == "Playing" or k is None or k["state"] != "Playing"):
+            self.on_info(b)
+        else:
+            self.on_info(k)
 
     def on_info(self, info):
         if info is None:
@@ -1992,6 +2076,7 @@ class SettingsDialog(QDialog):
         self.folder = QLineEdit(cfg.get("lyrics_dir"))
         self.save = QCheckBox(tr("save_local"), checked=cfg.get("save_local"))
         self.updates = QCheckBox(tr("check_updates"), checked=cfg.get("check_updates"))
+        self.bridge_cb = QCheckBox(tr("bridge_enable"), checked=cfg.get("browser_bridge"))
         for label, w in ((tr("lbl_language"), self.lang), (tr("lbl_mode"), self.mode),
                          (tr("lbl_font"), self.font), ("", self.use_font),
                          (tr("lbl_font_size"), self.size), (tr("lbl_theme"), self.theme),
@@ -2006,7 +2091,8 @@ class SettingsDialog(QDialog):
                          (tr("lbl_align"), self.align), (tr("lbl_romaji"), self.romaji),
                          (tr("lbl_offset"), self.offset), (tr("lbl_players"), self.players),
                          ("", self.strict), (tr("lbl_blacklist"), self.black),
-                         (tr("lbl_folder"), self.folder), ("", self.save), ("", self.updates)):
+                         (tr("lbl_folder"), self.folder), ("", self.save), ("", self.updates),
+                         ("", self.bridge_cb)):
             form.addRow(label, w)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         bb.accepted.connect(self.accept)
@@ -2080,6 +2166,7 @@ class SettingsDialog(QDialog):
         c.set("lyrics_dir", self.folder.text() or "~/lyrics")
         c.set("save_local", self.save.isChecked())
         c.set("check_updates", self.updates.isChecked())
+        c.set("browser_bridge", self.bridge_cb.isChecked())
 
 
 class LyricsSearchDialog(QDialog):
@@ -2192,6 +2279,109 @@ def browse_lyrics(osd):
         osd.say(tr("read_failed", err=e), 3.0)
         return
     osd.apply_lrc(raw, cur)
+
+
+class ExtensionDialog(QDialog):
+    """Pasang extension browser: deteksi browser, siapkan berkas, buka halaman yang tepat (webbridge/installer.py)."""
+
+    def __init__(self, osd):
+        super().__init__()
+        self.osd = osd
+        self.path = ""
+        self.setWindowTitle(tr("ext_title"))
+        self.setMinimumWidth(480)
+        lay = QVBoxLayout(self)
+        intro = QLabel(tr("ext_intro"))
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
+        found = ext_installer.find_browsers()
+        for b in found:
+            btn = QPushButton(tr("ext_install_btn", name=b.name))
+            btn.clicked.connect(lambda _=False, b=b: self.install(b))
+            lay.addWidget(btn)
+        if not found:
+            none = QLabel(tr("ext_none"))
+            none.setWordWrap(True)
+            lay.addWidget(none)
+            prep = QPushButton(tr("ext_prepare"))
+            prep.clicked.connect(self.prepare)
+            lay.addWidget(prep)
+        self.steps = QLabel()
+        self.steps.setWordWrap(True)
+        self.steps.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.steps.setVisible(False)
+        lay.addWidget(self.steps)
+        self.where = QLabel()
+        self.where.setWordWrap(True)
+        self.where.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.where.setVisible(False)
+        lay.addWidget(self.where)
+        self.path_row = QWidget()
+        pr = QHBoxLayout(self.path_row)
+        pr.setContentsMargins(0, 0, 0, 0)
+        b_open = QPushButton(tr("ext_open_folder"))
+        b_open.clicked.connect(self.open_folder)
+        b_copy = QPushButton(tr("ext_copy_path"))
+        b_copy.clicked.connect(lambda: QApplication.clipboard().setText(self.path))
+        pr.addWidget(b_open)
+        pr.addWidget(b_copy)
+        pr.addStretch(1)
+        self.path_row.setVisible(False)
+        lay.addWidget(self.path_row)
+        self.status = QLabel(tr("ext_waiting") if osd.bridge else tr("ext_bridge_off"))
+        self.status.setWordWrap(True)
+        lay.addWidget(self.status)
+        close = QPushButton(tr("close"))
+        close.clicked.connect(self.reject)
+        lay.addWidget(close, 0, Qt.AlignmentFlag.AlignRight)
+        if osd.bridge:
+            osd.bridge.updated.connect(self.on_bridge)
+            self.finished.connect(self._detach)
+
+    def _detach(self):
+        try:
+            self.osd.bridge.updated.disconnect(self.on_bridge)
+        except (RuntimeError, TypeError):
+            pass
+
+    def on_bridge(self, info):
+        if info:
+            song = f"{info['artist']} – {info['title']}" if info.get("artist") else info["title"]
+            self.status.setText("✓ " + tr("ext_connected", song=song))
+
+    def install(self, browser):
+        try:
+            plan, launched = ext_installer.install(browser)
+        except OSError as e:                     # folder data tidak bisa ditulis, dsb.
+            self.show_text(str(e), "", "")
+            return
+        lines = [f"{i}. {tr(k)}" for i, k in enumerate(plan.steps, 1)]
+        if not launched:
+            lines.insert(0, tr("ext_launch_failed", name=browser.name))
+        self.show_text("\n".join(lines), plan.folder or plan.file, plan.kind)
+
+    def prepare(self):
+        try:
+            folder = ext_installer.unpack_chromium()
+        except OSError as e:
+            self.show_text(str(e), "", "")
+            return
+        lines = [f"{i}. {tr(k)}" for i, k in enumerate(("ext_step_dev", "ext_step_load", "ext_step_pick"), 1)]
+        self.show_text("\n".join(lines), str(folder), "unpacked")
+
+    def show_text(self, steps, path, kind):
+        self.path = path
+        self.steps.setText(steps)
+        self.steps.setVisible(True)
+        self.where.setText(path)
+        self.where.setVisible(bool(path))
+        self.path_row.setVisible(bool(path))
+        self.adjustSize()
+
+    def open_folder(self):
+        if self.path:
+            p = Path(self.path)
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(p if p.is_dir() else p.parent)))
 
 
 class AboutDialog(QDialog):
@@ -2337,6 +2527,10 @@ def open_about(osd):
     AboutDialog(osd).exec()
 
 
+def open_extension(osd):
+    ExtensionDialog(osd).exec()
+
+
 def build_menu(osd):
     m = QMenu()
     a1 = m.addAction(tr("m_scroll"))
@@ -2388,6 +2582,7 @@ def build_menu(osd):
     upd = m.addAction("")
     upd.setVisible(False)
     upd.triggered.connect(osd.open_update_page)
+    m.addAction(tr("m_ext")).triggered.connect(lambda: open_extension(osd))
     m.addAction(tr("m_settings")).triggered.connect(lambda: open_settings(osd))
     m.addAction(tr("m_about")).triggered.connect(lambda: open_about(osd))
     m.addAction(tr("m_toggle")).triggered.connect(osd.toggle_visible)

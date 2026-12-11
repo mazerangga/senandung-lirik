@@ -39,6 +39,8 @@ It works with the players you already use (Spotify, AIMP, foobar2000, MusicBee, 
 | --- | --- |
 | Main app (`senandung.py`) | **Python 3.10+**, UI with **PySide6 (Qt 6)** |
 | Player backends (`players/`) | Python package, one module per platform: `linux.py`, `windows.py`, `aimp.py` |
+| Browser extension (`extension/`) | **JavaScript** (Manifest V3, no dependencies), for Chrome, Edge and Firefox |
+| Browser bridge and name cleaner (`webbridge/`) | Python package, standard library only (local HTTP server on `127.0.0.1`) |
 | Reading the player on Linux | **playerctl** (MPRIS) |
 | Reading the player on Windows | **Windows Media Session** via `winrt-*` packages (plus the AIMP Remote API) |
 | Lyrics source | **LRCLIB** API (HTTP + JSON, using Python's built-in `urllib`) |
@@ -159,7 +161,7 @@ If you see `No module named 'winrt'` or `'pypinyin'`, the packages were installe
 
 Linux also needs `playerctl` (e.g. `sudo pacman -S playerctl` or `sudo apt install playerctl`).
 
-Run it from the repository folder: `senandung.py` needs the `romanize/` and `players/` folders next to it, so copying `senandung.py` alone to another place will not work.
+Run it from the repository folder: `senandung.py` needs the `romanize/`, `players/` and `webbridge/` folders next to it, so copying `senandung.py` alone to another place will not work.
 
 ## Usage
 
@@ -180,6 +182,37 @@ python3 senandung.py --list-players  # show which players are detected
 | Double-click | Switch mode (scroll / two-line) |
 | Right-click or tray icon | Menu: mode, lock, always on top, search lyrics online, open `.lrc` file, settings, about / update, quit |
 | X button | Hide to the system tray (reappears when the song changes) |
+
+## Browser extension (Chrome, Edge, Firefox)
+
+By default Senandung ignores browsers, because a video is not always a song. The **Senandung Bridge** extension fixes that for the sites where you really do listen to music: it reads the title, artist and playback position from the tab and hands them to Senandung over a local connection, and the lyrics appear as usual.
+
+Works on YouTube, YouTube Music, Spotify Web, SoundCloud, Deezer, TIDAL, Apple Music and Bandcamp. It also works on Windows, where the browser would otherwise report nothing useful.
+
+**What the cleaner does.** Browser titles are messy (`Mahalini - Sisa Rasa (Official Lyric Video) [4K]`, `Lirik Lagu Sisa Rasa - Mahalini`, channel `AdeleVEVO`, `Taylor Swift - Topic`). `webbridge/cleaner.py` turns them into a clean artist and title before searching LRCLIB. It strips labels such as *Official Video*, *Lirik*, *Remastered*, hashtags, resolutions and years, tells `Artist - Title` from `Title - Artist` using the channel name, removes `VEVO`, `- Topic` and `Official` from channel names, and ignores label channels such as *Sony Music Entertainment*. It never damages real titles: `(Don't Fear) The Reaper`, `Love Me (Like You Do)`, `Live Forever` and `Love Story (Taylor's Version)` stay as they are. The same cleaner is also used as a fallback for every other player and in the **Search lyrics online…** dialog.
+
+Try it from the command line:
+
+```bash
+python3 -m webbridge.cleaner "Mahalini - Sisa Rasa (Official Lyric Video)" --channel "Mahalini Official"
+```
+
+**Install from the app.** Right-click or tray icon, then **Install browser extension…**. Senandung detects Chrome, Edge, Brave, Chromium and Firefox, copies the extension files to a fixed folder (`~/Senandung/extension` on Linux (a visible folder, because snap browsers cannot read hidden ones), `%LOCALAPPDATA%\\Senandung\\extension` on Windows), opens the chosen browser's extensions page and shows the remaining steps. Chrome, Edge and Firefox deliberately block silent installs from outside their stores, so one last step (*Load unpacked* in Chrome / Edge, *Load Temporary Add-on* in Firefox) is still done inside the browser. The dialog shows **Extension connected** as soon as the first song arrives. One-click install is only possible once the extension is published in a store: fill in `STORE_URLS` in `webbridge/installer.py` and the button will open the store page instead.
+
+**Install manually.** Both need Senandung to be running first.
+
+- **Chrome / Edge:** open `chrome://extensions` (or `edge://extensions`), turn on *Developer mode*, choose *Load unpacked*, and select the `extension/` folder.
+- **Firefox:** run `python3 tools/build_extension.py`, open `about:debugging#/runtime/this-firefox`, choose *Load Temporary Add-on* and select `dist/senandung-bridge-firefox-<version>.zip`. Firefox forgets temporary add-ons when it closes; a permanent install needs the add-on to be signed by Mozilla (or Firefox Developer Edition / Nightly).
+
+`python3 tools/build_extension.py` also builds `dist/senandung-bridge-chrome-<version>.zip` for Chrome and Edge.
+
+Click the extension icon to see whether Senandung is reachable, which song was detected (cleaned and raw), to switch sending off, or to change the port. The port must match **Settings** (default `47653`, key `bridge_port`). The option **Receive songs from the browser extension** in Settings turns the receiver on or off (restart required).
+
+**Privacy and safety.**
+
+- The extension only talks to `http://127.0.0.1` on your own computer. It sends title, artist or channel, album, position and duration. It never sends page URLs, cookies or anything else, and it makes no other network request.
+- Senandung's local server listens on `127.0.0.1` only and accepts data only from browser extensions: it rejects web pages (by `Origin`), foreign `Host` headers, wrong content types and bodies over 16 KB, so a website you visit cannot feed it fake songs. For manual tests with `curl`, set `SENANDUNG_BRIDGE_ALLOW_NO_ORIGIN=1`.
+- When a desktop player is playing, it wins over a *paused* browser tab; a *playing* tab wins over everything else. Ads on YouTube and Spotify are skipped.
 
 ## Settings
 
@@ -266,7 +299,7 @@ Notes:
 - Check the installer build locally before tagging: `python3 tools/build_installers.py`.
 - Build the AppImage locally on Linux with `bash tools/build_appimage.sh <version>` (output: `dist/Senandung-<version>-x86_64.AppImage`).
 - **Update now** looks for an asset ending in `.AppImage` (Linux) or named `Senandung-Setup-*.exe` (Windows) in the latest release. Keep those names, or the button falls back to opening the Releases page.
-- Commit and push **all** new folders (`romanize/`, `players/`) before tagging; a tag on a commit without them builds an app that cannot start.
+- Commit and push **all** new folders (`romanize/`, `players/`, `webbridge/`) before tagging; a tag on a commit without them builds an app that cannot start.
 - A new Python package folder next to `senandung.py` must be listed in two places, otherwise the installed app fails with `ModuleNotFoundError`: `APP_PACKAGES` in `tools/build_installers.py`, and the `for pkg in ...` lines in `packaging/linux/install-senandung.sh`. The `.ps1` installer and PyInstaller pick packages up on their own.
 
 ## Repository layout
@@ -282,6 +315,14 @@ senandung-lirik/
 │   ├── chinese.py                 # Chinese   -> pinyin  (pypinyin)
 │   ├── korean.py                  # Korean    -> romanization (korean-romanizer)
 │   └── generic.py                 # other scripts (unidecode)
+├── webbridge/                     # browser bridge (Python, stdlib only)
+│   ├── cleaner.py                 # artist/title cleaner (also a command-line tool)
+│   ├── server.py                  # local HTTP server that receives songs from the extension
+│   └── qt.py                      # Qt wrapper: moves data to the UI thread
+├── extension/                     # browser extension (Chrome, Edge, Firefox; Manifest V3)
+│   ├── manifest.json              # Chrome / Edge
+│   ├── manifest.firefox.json      # Firefox
+│   └── background.js, content.js, popup.*
 ├── players/                       # player backends
 │   ├── __init__.py                # make_backend(): picks the backend for your OS
 │   ├── common.py                  # platform flags, priority / blacklist ranking

@@ -34,7 +34,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 APP = "senandung"
 SCRIPT = ROOT / "senandung.py"
-APP_PACKAGES = ("romanize", "players")      # paket Python di samping senandung.py
+APP_PACKAGES = ("romanize", "players", "webbridge")      # paket Python di samping senandung.py
 ICONS = ROOT / "assets" / "icons"
 SH_TEMPLATE = ROOT / "packaging" / "linux" / "install-senandung.sh"
 PS1_TEMPLATE = ROOT / "packaging" / "windows" / "install-senandung.ps1"

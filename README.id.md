@@ -39,6 +39,8 @@ Bekerja dengan pemutar yang sudah kamu pakai (Spotify, AIMP, foobar2000, MusicBe
 | --- | --- |
 | Aplikasi utama (`senandung.py`) | **Python 3.10+**, antarmuka **PySide6 (Qt 6)** |
 | Backend pemutar (`players/`) | Paket Python, satu modul per platform: `linux.py`, `windows.py`, `aimp.py` |
+| Extension browser (`extension/`) | **JavaScript** (Manifest V3, tanpa dependensi), untuk Chrome, Edge, dan Firefox |
+| Jembatan browser dan pembersih nama (`webbridge/`) | Paket Python, hanya pustaka standar (server HTTP lokal di `127.0.0.1`) |
 | Baca pemutar di Linux | **playerctl** (MPRIS) |
 | Baca pemutar di Windows | **Windows Media Session** lewat paket `winrt-*` (plus AIMP Remote API) |
 | Sumber lirik | API **LRCLIB** (HTTP + JSON, lewat `urllib` bawaan Python) |
@@ -159,7 +161,7 @@ Jika muncul `No module named 'winrt'` atau `'pypinyin'`, paketnya terpasang di P
 
 Linux juga perlu `playerctl` (mis. `sudo pacman -S playerctl` atau `sudo apt install playerctl`).
 
-Jalankan dari folder repo: `senandung.py` membutuhkan folder `romanize/` dan `players/` di sebelahnya, jadi menyalin `senandung.py` saja ke tempat lain tidak akan berfungsi.
+Jalankan dari folder repo: `senandung.py` membutuhkan folder `romanize/`, `players/`, dan `webbridge/` di sebelahnya, jadi menyalin `senandung.py` saja ke tempat lain tidak akan berfungsi.
 
 ## Cara pakai
 
@@ -180,6 +182,37 @@ python3 senandung.py --list-players  # tampilkan pemutar yang terdeteksi
 | Klik dua kali | Ganti mode (scroll / dua baris) |
 | Klik kanan atau ikon tray | Menu: mode, kunci, selalu di atas, cari lirik online, buka file `.lrc`, pengaturan, tentang / update, keluar |
 | Tombol X | Sembunyikan ke system tray (muncul lagi saat lagu berganti) |
+
+## Extension browser (Chrome, Edge, Firefox)
+
+Secara bawaan Senandung mengabaikan browser, karena video belum tentu lagu. Extension **Senandung Bridge** mengatasinya untuk situs yang memang dipakai mendengarkan musik: ia membaca judul, artis, dan posisi putar dari tab, lalu mengirimnya ke Senandung lewat sambungan lokal, dan lirik tampil seperti biasa.
+
+Berfungsi di YouTube, YouTube Music, Spotify Web, SoundCloud, Deezer, TIDAL, Apple Music, dan Bandcamp. Juga di Windows, tempat browser biasanya tidak melaporkan data yang berguna.
+
+**Apa yang dilakukan pembersih.** Judul dari browser itu berantakan (`Mahalini - Sisa Rasa (Official Lyric Video) [4K]`, `Lirik Lagu Sisa Rasa - Mahalini`, kanal `AdeleVEVO`, `Taylor Swift - Topic`). `webbridge/cleaner.py` mengubahnya menjadi artis dan judul yang bersih sebelum mencari di LRCLIB. Ia membuang label seperti *Official Video*, *Lirik*, *Remastered*, tagar, resolusi, dan tahun; membedakan `Artis - Judul` dari `Judul - Artis` memakai nama kanal; membuang `VEVO`, `- Topic`, dan `Official` dari nama kanal; dan mengabaikan kanal label seperti *Sony Music Entertainment*. Judul asli tidak dirusak: `(Don't Fear) The Reaper`, `Love Me (Like You Do)`, `Live Forever`, dan `Love Story (Taylor's Version)` tetap utuh. Pembersih yang sama juga dipakai sebagai cadangan untuk semua pemutar lain dan di dialog **Cari lirik online…**.
+
+Coba dari baris perintah:
+
+```bash
+python3 -m webbridge.cleaner "Mahalini - Sisa Rasa (Official Lyric Video)" --channel "Mahalini Official"
+```
+
+**Pasang dari aplikasi.** Klik kanan atau ikon tray, lalu **Pasang extension browser…**. Senandung mendeteksi Chrome, Edge, Brave, Chromium, dan Firefox, menyalin berkas extension ke folder tetap (`~/Senandung/extension` di Linux (folder tidak tersembunyi, karena browser snap tidak bisa membaca folder tersembunyi), `%LOCALAPPDATA%\\Senandung\\extension` di Windows), membuka halaman extension browser yang dipilih, dan menampilkan langkah sisanya. Chrome, Edge, dan Firefox sengaja tidak mengizinkan pemasangan diam-diam dari luar toko resmi, jadi satu langkah terakhir (*Load unpacked* di Chrome / Edge, *Load Temporary Add-on* di Firefox) tetap dikerjakan di browser. Dialog akan menandai **Extension terhubung** begitu lagu pertama diterima. Pemasangan satu klik hanya mungkin setelah extension terbit di toko: isi `STORE_URLS` di `webbridge/installer.py`, dan tombol itu akan membuka halaman toko.
+
+**Pasang manual.** Keduanya butuh Senandung sudah berjalan.
+
+- **Chrome / Edge:** buka `chrome://extensions` (atau `edge://extensions`), nyalakan *Developer mode*, pilih *Load unpacked*, lalu pilih folder `extension/`.
+- **Firefox:** jalankan `python3 tools/build_extension.py`, buka `about:debugging#/runtime/this-firefox`, pilih *Load Temporary Add-on*, lalu pilih `dist/senandung-bridge-firefox-<versi>.zip`. Firefox melupakan add-on sementara saat ditutup; pemasangan permanen mengharuskan add-on ditandatangani Mozilla (atau memakai Firefox Developer Edition / Nightly).
+
+`python3 tools/build_extension.py` juga membuat `dist/senandung-bridge-chrome-<versi>.zip` untuk Chrome dan Edge.
+
+Klik ikon extension untuk melihat apakah Senandung terjangkau, lagu apa yang terdeteksi (hasil bersih dan aslinya), mematikan pengiriman, atau mengganti port. Port harus sama dengan **Pengaturan** (bawaan `47653`, kunci `bridge_port`). Opsi **Terima lagu dari extension browser** di Pengaturan menyalakan atau mematikan penerima (perlu mulai ulang).
+
+**Privasi dan keamanan.**
+
+- Extension hanya berbicara dengan `http://127.0.0.1` di komputer kamu sendiri. Yang dikirim: judul, artis atau kanal, album, posisi, dan durasi. URL halaman, cookie, atau data lain tidak pernah dikirim, dan tidak ada permintaan jaringan lain.
+- Server lokal Senandung hanya mendengarkan di `127.0.0.1` dan hanya menerima data dari extension browser: halaman web ditolak (lewat `Origin`), begitu juga header `Host` asing, tipe isi yang salah, dan isi di atas 16 KB, sehingga situs yang kamu buka tidak bisa mengirim lagu palsu. Untuk uji manual dengan `curl`, set `SENANDUNG_BRIDGE_ALLOW_NO_ORIGIN=1`.
+- Pemutar desktop yang sedang memutar menang atas tab browser yang *dijeda*; tab yang *sedang memutar* menang atas yang lain. Iklan di YouTube dan Spotify dilewati.
 
 ## Pengaturan
 
@@ -266,7 +299,7 @@ Catatan:
 - Cek build installer secara lokal sebelum tag: `python3 tools/build_installers.py`.
 - Bangun AppImage secara lokal di Linux dengan `bash tools/build_appimage.sh <versi>` (hasil: `dist/Senandung-<versi>-x86_64.AppImage`).
 - **Update sekarang** mencari aset berakhiran `.AppImage` (Linux) atau bernama `Senandung-Setup-*.exe` (Windows) di rilis terbaru. Pertahankan nama itu, kalau tidak tombolnya hanya membuka halaman Releases.
-- Commit dan push **semua** folder baru (`romanize/`, `players/`) sebelum membuat tag; tag pada commit yang belum memuatnya menghasilkan aplikasi yang tidak bisa jalan.
+- Commit dan push **semua** folder baru (`romanize/`, `players/`, `webbridge/`) sebelum membuat tag; tag pada commit yang belum memuatnya menghasilkan aplikasi yang tidak bisa jalan.
 - Folder paket Python baru di samping `senandung.py` harus didaftarkan di dua tempat, kalau tidak aplikasi hasil install gagal dengan `ModuleNotFoundError`: `APP_PACKAGES` di `tools/build_installers.py`, dan baris `for pkg in ...` di `packaging/linux/install-senandung.sh`. Installer `.ps1` dan PyInstaller mengambil paket dengan sendirinya.
 
 ## Struktur repo
@@ -282,6 +315,14 @@ senandung-lirik/
 │   ├── chinese.py                 # Mandarin  -> pinyin  (pypinyin)
 │   ├── korean.py                  # Korea     -> romanisasi (korean-romanizer)
 │   └── generic.py                 # aksara lain (unidecode)
+├── webbridge/                     # jembatan browser (Python, hanya pustaka standar)
+│   ├── cleaner.py                 # pembersih artis/judul (juga alat baris perintah)
+│   ├── server.py                  # server HTTP lokal penerima lagu dari extension
+│   └── qt.py                      # pembungkus Qt: memindahkan data ke thread UI
+├── extension/                     # extension browser (Chrome, Edge, Firefox; Manifest V3)
+│   ├── manifest.json              # Chrome / Edge
+│   ├── manifest.firefox.json      # Firefox
+│   └── background.js, content.js, popup.*
 ├── players/                       # backend pemutar
 │   ├── __init__.py                # make_backend(): memilih backend sesuai OS
 │   ├── common.py                  # penanda platform, urutan prioritas / blacklist
