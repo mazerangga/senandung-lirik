@@ -17,6 +17,13 @@
   const SPOTIFY = SITE === "open.spotify.com";
   const TICK_MS = SPOTIFY ? 250 : 1000;
   let spPos = null, spMoved = 0;
+  let hook = { at: 0, list: [] };            // waktu presisi dari hook.js
+  if (SPOTIFY) window.addEventListener("message", (e) => {
+    if (e.source !== window || !e.data || e.data.source !== "senandung-hook" || !Array.isArray(e.data.list)) return;
+    const before = hook.list.map((m) => m.paused).join();
+    hook = { at: Date.now(), list: e.data.list };
+    if (before !== hook.list.map((m) => m.paused).join()) tick();      // jeda/putar: kirim seketika
+  });
   let sentAny = false;
 
   const text = (el) => (el && el.textContent ? el.textContent.trim() : "");
@@ -73,14 +80,19 @@
     const playing = now - spMoved < 1600;
     const right = byId("playback-duration");
     const len = seconds(right) || 0;
+    const duration = right.startsWith("-") ? pos + len : len;   // "-1:23" = sisa waktu
+    // Pakai elemen audio hanya bila cocok dengan bar pemutar (bukan video Canvas / lagu berikutnya).
+    const fits = now - hook.at < 1500 ? hook.list.filter((m) =>
+      Math.abs(m.duration - duration) < 2 && Math.abs(m.pos - pos) < 3) : [];
+    const media = fits.find((m) => !m.paused) || fits[0];
     return {
       site: SITE,
       title,
       artist: byId("context-item-info-artist") || meta.artist || "",
       album: meta.album || "",
-      state: playing ? "playing" : "paused",
-      position: pos + (playing ? Math.min((now - spMoved) / 1000, 0.99) : 0),
-      duration: right.startsWith("-") ? pos + len : len,      // "-1:23" = sisa waktu
+      state: (media ? !media.paused : playing) ? "playing" : "paused",
+      position: media ? media.pos : pos + (playing ? Math.min((now - spMoved) / 1000, 0.99) : 0),
+      duration,
     };
   }
 

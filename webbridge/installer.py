@@ -27,7 +27,7 @@ from pathlib import Path
 STORE_URLS = {"chrome": "", "edge": "", "firefox": ""}
 
 FIREFOX_ID = "senandung-bridge@mazerangga"
-SHARED = ("background.js", "content.js", "popup.html", "popup.js", "popup.css")
+SHARED = ("background.js", "content.js", "hook.js", "popup.html", "popup.js", "popup.css")
 ICONS = ("senandung-16.png", "senandung-32.png", "senandung-48.png", "senandung-128.png")
 
 

@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "extension"
 DIST = ROOT / "dist"
-SHARED = ("background.js", "content.js", "popup.html", "popup.js", "popup.css")
+SHARED = ("background.js", "content.js", "hook.js", "popup.html", "popup.js", "popup.css")
 ICONS = ("senandung-16.png", "senandung-32.png", "senandung-48.png", "senandung-128.png")
 TARGETS = {"chrome": "manifest.json", "firefox": "manifest.firefox.json"}
 FIXED_TIME = (2024, 1, 1, 0, 0, 0)          # tanggal tetap supaya zip identik di setiap build

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Senandung Bridge",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Kirim lagu yang sedang diputar di browser (YouTube, Spotify, SoundCloud, ...) ke Senandung agar liriknya tampil. / Send the song playing in your browser to Senandung for on-screen lyrics.",
   "browser_specific_settings": {
     "gecko": {
@@ -15,6 +15,12 @@
   "host_permissions": ["http://127.0.0.1/*"],
   "background": { "scripts": ["background.js"] },
   "content_scripts": [
+    {
+      "matches": ["*://open.spotify.com/*"],
+      "js": ["hook.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
     {
       "matches": [
         "*://*.youtube.com/*",
