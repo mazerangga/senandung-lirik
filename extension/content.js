@@ -13,7 +13,10 @@
   const STRUCTURED = new Set(["music.youtube.com", "open.spotify.com", "deezer.com", "listen.tidal.com",
                               "music.apple.com"]);
   const IS_STRUCTURED = STRUCTURED.has(SITE) || SITE.endsWith(".bandcamp.com");
-  const TICK_MS = 1000;
+  // Spotify tidak menaruh pemutar audionya di DOM: baca bar "now playing", dan cek lebih sering.
+  const SPOTIFY = SITE === "open.spotify.com";
+  const TICK_MS = SPOTIFY ? 250 : 1000;
+  let spPos = null, spMoved = 0;
   let sentAny = false;
 
   const text = (el) => (el && el.textContent ? el.textContent.trim() : "");
@@ -54,7 +57,35 @@
     return title ? { title, who, album: meta ? meta.album : "" } : null;
   }
 
+  const byId = (id) => text(document.querySelector(`[data-testid="${id}"]`));
+  const seconds = (t) => /^-?\d+(:\d\d)+$/.test(t)
+    ? t.replace("-", "").split(":").reduce((a, n) => a * 60 + Number(n), 0) : null;
+
+  function spotifySnapshot() {
+    const meta = sessionMeta() || {};
+    const title = byId("context-item-info-title") || meta.title;
+    const shown = byId("playback-position");
+    const pos = seconds(shown);
+    if (!title || pos === null || adShowing()) return null;
+    const now = Date.now();
+    if (spPos !== null && pos !== spPos) spMoved = now;       // angka waktu berjalan = sedang memutar
+    spPos = pos;
+    const playing = now - spMoved < 1600;
+    const right = byId("playback-duration");
+    const len = seconds(right) || 0;
+    return {
+      site: SITE,
+      title,
+      artist: byId("context-item-info-artist") || meta.artist || "",
+      album: meta.album || "",
+      state: playing ? "playing" : "paused",
+      position: pos + (playing ? Math.min((now - spMoved) / 1000, 0.99) : 0),
+      duration: right.startsWith("-") ? pos + len : len,      // "-1:23" = sisa waktu
+    };
+  }
+
   function snapshot() {
+    if (SPOTIFY) return spotifySnapshot();
     const el = pickMedia();
     const tr = el && !adShowing() ? readTrack() : null;
     if (!el || !tr) return null;
